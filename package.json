@@ -1,0 +1,14 @@
+{
+  "name": "rgb-dashboard",
+  "version": "1.0.0",
+  "description": "Unified RGB lighting dashboard for OpenRGB",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0",
+    "openrgb-sdk": "^0.10.1"
+  },
+  "license": "MIT"
+}

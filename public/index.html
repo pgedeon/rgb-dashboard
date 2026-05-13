@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RGB Dashboard</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{--bg:#0a0a0f;--card:#12121a;--border:#1e2a3a;--border-hi:#3a4a6a;--text:#e0e0e0;--dim:#6a7a8a;--accent:#00d4ff;--purple:#7b2ff7;--red:#ff4444;--green:#00ff88}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh}
+.header{background:linear-gradient(135deg,#1a1a2e,#16213e);padding:14px 24px;border-bottom:1px solid #1e3a5f;display:flex;align-items:center;gap:14px}
+.header h1{font-size:1.2rem;background:linear-gradient(90deg,var(--accent),var(--purple));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.dot{width:10px;height:10px;border-radius:50%;background:#333;transition:.3s;flex-shrink:0}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+.dot.off{background:var(--red);box-shadow:0 0 6px var(--red)}
+.container{max-width:880px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:12px}
+.card h2{font-size:.75rem;color:var(--dim);margin-bottom:12px;text-transform:uppercase;letter-spacing:1.2px;font-weight:600}
+.error{color:#ff6666;padding:8px 16px;background:#2a0a0a;border-radius:8px;margin-bottom:12px;display:none;font-size:.85rem}
+
+/* Servers */
+.servers{display:flex;gap:10px;flex-wrap:wrap}
+.server-badge{padding:6px 14px;border-radius:20px;font-size:.78rem;background:#1a2a1a;border:1px solid #2a4a2a;color:#88cc88;cursor:default;transition:.2s}
+.server-badge.disconnected{background:#2a1a1a;border-color:#4a2a2a;color:#cc8888}
+
+/* Devices */
+.dev-group{margin-bottom:10px}
+.dev-group-title{font-size:.72rem;color:var(--dim);margin-bottom:6px;display:flex;align-items:center;gap:6px}
+.devices{display:flex;gap:8px;flex-wrap:wrap}
+.dev-badge{padding:6px 14px;border-radius:20px;font-size:.78rem;background:#1a1a2e;border:1px solid var(--border-hi);color:#bbb;cursor:default}
+
+/* LED Vis */
+.led-vis{display:flex;flex-direction:column;gap:5px}
+.led-zone{display:flex;align-items:center;gap:8px}
+.led-zone-name{font-size:.68rem;color:var(--dim);width:90px;text-align:right;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.led-strip{display:flex;gap:2px;flex-wrap:wrap}
+.led-dot{width:11px;height:11px;border-radius:50%;background:#1a1a1a;border:1px solid #2a2a2a;transition:background .2s,box-shadow .2s}
+
+/* Palettes */
+.palette-presets{display:flex;flex-direction:column;gap:6px}
+.palette-preset{display:flex;align-items:center;gap:8px;padding:7px 10px;border:1px solid var(--border);border-radius:8px;cursor:pointer;transition:.2s}
+.palette-preset:hover{border-color:var(--border-hi);background:#1a1a2e}
+.palette-preset.active{border-color:var(--purple);background:linear-gradient(135deg,#1a0a2a,#0a1a2a)}
+.palette-preset-name{font-size:.78rem;min-width:55px}
+.pal-swatch{width:18px;height:18px;border-radius:4px;border:1px solid rgba(255,255,255,.08)}
+
+.custom-palette{width:100%;margin-top:8px}
+.custom-palette-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.custom-palette-label{font-size:.75rem;color:var(--dim)}
+.custom-palette-add{font-size:.72rem;color:var(--accent);cursor:pointer;background:none;border:1px solid var(--accent);border-radius:6px;padding:3px 10px;transition:.2s}
+.custom-palette-add:hover{background:#0a2a3a}
+.custom-colors{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+.custom-color-input{width:30px;height:30px;border:2px solid var(--border);border-radius:8px;cursor:pointer;background:none;padding:0}
+.custom-color-input::-webkit-color-swatch-wrapper{padding:1px}
+.custom-color-input::-webkit-color-swatch{border-radius:5px;border:none}
+.custom-color-dot{width:30px;height:30px;border-radius:8px;position:relative;cursor:pointer;transition:.15s}
+.custom-color-dot:hover{transform:scale(1.1)}
+.custom-color-dot .remove{position:absolute;top:-5px;right:-5px;width:14px;height:14px;border-radius:50%;background:var(--red);color:#fff;font-size:9px;display:flex;align-items:center;justify-content:center;opacity:0;transition:.15s;border:none;cursor:pointer;line-height:1}
+.custom-color-dot:hover .remove{opacity:1}
+
+.palette-preview{height:8px;border-radius:4px;margin-top:8px;display:flex;overflow:hidden}
+
+.brightness-row{display:flex;align-items:center;gap:14px;margin-top:10px}
+.brightness-row label{font-size:.75rem;color:var(--dim);white-space:nowrap}
+.brightness-row input[type=range]{flex:1;accent-color:var(--accent);height:5px}
+.brightness-val{font-size:.75rem;color:var(--accent);min-width:36px;text-align:right;font-variant-numeric:tabular-nums}
+
+/* Static Color */
+.static-section{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.static-preview{width:40px;height:40px;border-radius:10px;border:2px solid var(--border-hi);transition:background .15s}
+.color-input{width:40px;height:36px;border:2px solid var(--border);border-radius:8px;cursor:pointer;background:none;padding:0}
+.color-input::-webkit-color-swatch-wrapper{padding:2px}
+.color-input::-webkit-color-swatch{border-radius:5px;border:none}
+.apply-btn{padding:8px 20px;border:1px solid var(--accent);border-radius:8px;background:#0a2a3a;color:var(--accent);cursor:pointer;font-size:.85rem;font-weight:600;transition:.2s}
+.apply-btn:hover{background:#0a3a4a;box-shadow:0 0 12px rgba(0,212,255,.2)}
+
+/* Actions */
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+.act-btn{padding:9px 18px;border:1px solid var(--border);border-radius:8px;background:#1a1a2e;color:#ccc;cursor:pointer;font-size:.85rem;transition:.2s;display:flex;align-items:center;gap:7px}
+.act-btn:hover{background:#2a2a4e;border-color:var(--border-hi);color:#fff}
+.act-btn.danger{border-color:var(--red);color:var(--red)}
+.act-btn.danger:hover{background:#2a0a0a}
+
+/* Effects */
+.effects-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:8px}
+.fx-btn{padding:10px 6px;border:1px solid var(--border);border-radius:8px;background:#1a1a2e;color:#ccc;cursor:pointer;text-align:center;font-size:.8rem;transition:.2s}
+.fx-btn:hover{background:#2a2a4e;color:#fff}
+.fx-btn.active{border-color:var(--purple);background:linear-gradient(135deg,#1a0a3a,#0a1a3a);color:#c084fc}
+.fx-preview{height:5px;margin-top:6px;border-radius:3px;overflow:hidden;display:flex}
+
+.speed-row{display:flex;align-items:center;gap:12px;margin-top:12px}
+.speed-row label{font-size:.75rem;color:var(--dim);white-space:nowrap}
+.speed-row input[type=range]{flex:1;accent-color:var(--purple);height:5px}
+.speed-val{font-size:.75rem;color:var(--accent);min-width:28px;font-variant-numeric:tabular-nums}
+.speed-labels{display:flex;justify-content:space-between;font-size:.66rem;color:#444;margin-top:1px}
+
+.mic-section{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.mic-btn{padding:9px 20px;border-radius:20px;font-size:.85rem;font-weight:600;cursor:pointer;transition:.2s;display:flex;align-items:center;gap:8px;border:2px solid #333;background:#1a1a1a;color:#888}
+.mic-btn:hover{border-color:#555;color:#bbb}
+.mic-btn.active{border-color:#ff4444;background:#2a0a0a;color:#ff6666;animation:mic-pulse 1.5s ease infinite}
+.mic-btn.active .mic-dot{background:#ff4444;box-shadow:0 0 8px #ff4444}
+.mic-dot{width:8px;height:8px;border-radius:50%;background:#555;transition:.2s}
+@keyframes mic-pulse{0%,100%{box-shadow:0 0 4px rgba(255,68,68,.3)}50%{box-shadow:0 0 12px rgba(255,68,68,.6)}}
+.mic-meter{flex:1;display:flex;gap:1px;height:24px;align-items:flex-end;min-width:120px}
+.mic-bar{flex:1;background:#1a1a2e;border-radius:1px 1px 0 0;transition:height 50ms linear;min-height:2px}
+.mic-label{font-size:.72rem;color:#666}
+.audio-sliders{width:100%;margin-top:12px;display:flex;flex-direction:column;gap:10px}
+.audio-slider-row{display:flex;align-items:center;gap:10px}
+.audio-slider-row label{font-size:.75rem;color:#8a9aaa;min-width:90px}
+.audio-slider-row input[type=range]{flex:1;accent-color:var(--accent);height:5px}
+.audio-slider-val{font-size:.72rem;color:var(--accent);min-width:40px;text-align:right;font-variant-numeric:tabular-nums}
+.audio-slider-hint{font-size:.66rem;color:#444;margin-left:100px}
+.beat-toggle{display:flex;align-items:center;gap:10px;margin-top:6px;margin-left:0}
+.beat-toggle label{font-size:.75rem;color:#8a9aaa}
+.toggle-switch{position:relative;width:40px;height:22px;cursor:pointer}
+.toggle-switch input{opacity:0;width:0;height:0}
+.toggle-track{position:absolute;inset:0;border-radius:11px;background:#1a2a3a;border:1px solid #2a3a4a;transition:.2s}
+.toggle-switch input:checked+.toggle-track{background:#1a0a3a;border-color:#7b2ff7}
+.toggle-thumb{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#666;transition:.2s}
+.toggle-switch input:checked~.toggle-thumb{left:20px;background:#b084fc}
+.beat-mode-label{font-size:.72rem;color:#b084fc;font-weight:600}
+.mic-btn{display:flex;align-items:center;gap:8px}
+
+.footer{text-align:center;padding:14px;color:#222;font-size:.68rem}
+.kbd{display:inline-block;padding:1px 5px;border:1px solid #333;border-radius:4px;font-size:.68rem;color:#555;background:#111;margin-left:3px}
+
+@media(max-width:600px){
+  .container{padding:10px}
+  .led-zone-name{width:70px;font-size:.65rem}
+  .led-dot{width:9px;height:9px}
+  .effects-grid{grid-template-columns:repeat(auto-fill,minmax(105px,1fr))}
+  .actions{flex-direction:column}
+  .act-btn{justify-content:center}
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="dot" id="dot"></div>
+  <h1>RGB Dashboard</h1>
+</div>
+
+<div class="container">
+  <div class="error" id="error"></div>
+
+  <div class="card">
+    <h2>Servers</h2>
+    <div class="servers" id="servers">Loading...</div>
+  </div>
+
+  <div class="card">
+    <h2>Devices</h2>
+    <div id="devices">Loading...</div>
+  </div>
+
+  <div class="card">
+    <h2>LEDs</h2>
+    <div class="led-vis" id="ledVis"></div>
+  </div>
+
+  <div class="card">
+    <h2>Animation Colors</h2>
+    <div class="palette-presets" id="palettePresets"></div>
+    <div class="custom-palette">
+      <div class="custom-palette-header">
+        <span class="custom-palette-label">Custom Palette</span>
+        <button class="custom-palette-add" onclick="addCustomColor()">+ Add Color</button>
+      </div>
+      <div class="custom-colors" id="customColors"></div>
+    </div>
+    <div class="palette-preview" id="palPreview"></div>
+    <div class="brightness-row">
+      <label>☀ Brightness</label>
+      <input type="range" id="brightness" min="0" max="100" value="100" oninput="setBrightness(this.value)">
+      <span class="brightness-val" id="briVal">100%</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Static Color</h2>
+    <div class="static-section">
+      <div class="static-preview" id="staticPreview" style="background:#00d4ff"></div>
+      <input type="color" class="color-input" id="colorPicker" value="#00d4ff">
+      <button class="apply-btn" onclick="applyStaticColor()">Apply</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Actions</h2>
+    <div class="actions">
+      <button class="act-btn danger" onclick="turnOff()">⏻ Off <span class="kbd">O</span></button>
+      <button class="act-btn" onclick="setRandom()">🎲 Random <span class="kbd">R</span></button>
+      <button class="act-btn" onclick="toggleStop()" id="stopBtn" style="opacity:.4">⏹ Stop <span class="kbd">Space</span></button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Microphone</h2>
+    <div class="mic-section">
+      <button class="mic-btn" id="micBtn" onclick="toggleMic()">
+        <div class="mic-dot" id="micDot"></div>
+        <span id="micLabel">🎤 Enable Mic</span>
+      </button>
+      <div class="mic-meter" id="micMeter"></div>
+      <div class="mic-label" id="micInfo">Click to start audio-reactive mode</div>
+      <div class="audio-sliders">
+        <div class="audio-slider-row">
+          <label>⚡ Sensitivity</label>
+          <input type="range" id="audioSens" min="20" max="300" value="100" oninput="setAudioSetting('sensitivity',this.value/100,document.getElementById('sensVal'))">
+          <span class="audio-slider-val" id="sensVal">1.0x</span>
+        </div>
+        <div class="audio-slider-hint">How strongly LEDs react to sound</div>
+        <div class="audio-slider-row">
+          <label>🎵 Freq Bias</label>
+          <input type="range" id="audioFreq" min="-100" max="100" value="0" oninput="setAudioSetting('freqBias',parseInt(this.value),document.getElementById('freqVal'))">
+          <span class="audio-slider-val" id="freqVal">0</span>
+        </div>
+        <div class="audio-slider-hint">← More bass | More treble →</div>
+        <div class="audio-slider-row">
+          <label>🔇 Noise Floor</label>
+          <input type="range" id="audioThresh" min="0" max="80" value="5" oninput="setAudioSetting('minThreshold',parseInt(this.value),document.getElementById('threshVal'))">
+          <span class="audio-slider-val" id="threshVal">5</span>
+        </div>
+        <div class="audio-slider-hint">Cuts out background noise below this level</div>
+        <div class="beat-toggle">
+          <label>🥁 Beat Mode</label>
+          <label class="toggle-switch">
+            <input type="checkbox" id="beatMode" checked onchange="setAudioSetting('beatMode',this.checked)">
+            <div class="toggle-track"></div>
+            <div class="toggle-thumb"></div>
+          </label>
+          <span class="beat-mode-label" id="beatLabel">ON</span>
+        </div>
+        <div class="audio-slider-hint">Only reacts to kicks/snares, ignores ambient hum</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Animations</h2>
+    <div class="effects-grid" id="effects"></div>
+    <div class="speed-row">
+      <label>Speed</label>
+      <input type="range" id="speed" min="1" max="100" value="50" oninput="updateSpeed()">
+      <span class="speed-val" id="speedVal">50</span>
+    </div>
+    <div class="speed-labels"><span>Slow</span><span>Fast</span></div>
+  </div>
+</div>
+
+<div class="footer" id="footer">RGB Dashboard</div>
+
+<script>
+let currentEffect=null,currentSpeed=50,customPalette=[];
+
+const PRESETS={
+  'Gaming':['#ff003c','#0040ff','#00ffaa','#ff00ff'],
+  'Red/Blue':['#ff0000','#ff0000','#0044ff','#0044ff'],
+  'Neon':['#ff00ff','#00ffff','#ff0080','#00ff80','#ffff00','#8000ff'],
+  'Sunset':['#ff6b6b','#ee5a24','#f6b93b','#fa983a','#b71540'],
+  'Ocean':['#0c2461','#1e3799','#0a3d62','#3c6382','#60a3bc'],
+  'Forest':['#1e8449','#27ae60','#82e0aa','#f9e79f','#d4ac0d'],
+  'Chill':['#5dade2','#85c1e9','#d5f5e3','#fdebd0','#f5b7b1'],
+  'Fire':['#ff0000','#ff4500','#ff8c00','#ffd700','#ffffe0'],
+  'Christmas':['#ff0000','#00cc00','#ff0000','#00cc00'],
+  'Purple':['#4a0080','#7b2ff7','#c084fc','#e0aaff','#f5e6ff'],
+  'Rainbow':['#ff0000','#ff8800','#ffff00','#00ff00','#0088ff','#8800ff']
+};
+
+function err(msg){const el=document.getElementById('error');el.textContent=msg;el.style.display='block';setTimeout(()=>el.style.display='none',4000)}
+async function api(path,opts={}){
+  try{const r=await fetch(path,{headers:{'Content-Type':'application/json'},...opts});
+    if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.error||r.statusText)}return r.json();
+  }catch(e){err(e.message);throw e}
+}
+
+async function loadStatus(){
+  try{
+    const s=await api('/api/status');
+    document.getElementById('dot').className='dot'+(s.servers?.some(x=>x.connected)?' on':' off');
+    const el=document.getElementById('servers');
+    el.innerHTML=(s.servers||[]).map(sv=>
+      `<div class="server-badge${sv.connected?'':' disconnected'}">⬡ ${sv.name}${sv.connected?' ●':' ○'}</div>`
+    ).join('');
+    currentEffect=s.animation;currentSpeed=s.speed||50;
+    document.getElementById('stopBtn').style.opacity=currentEffect?'.9':'.4';
+    document.getElementById('speed').value=currentSpeed;
+    document.getElementById('speedVal').textContent=currentSpeed;
+    document.getElementById('footer').textContent='RGB Dashboard — '+
+      (s.servers||[]).map(x=>x.name+(x.connected?' ✓':' ✗')).join(' · ');
+  }catch{document.getElementById('dot').className='dot off'}
+}
+
+async function loadDevices(){
+  try{
+    const d=await api('/api/devices');
+    const el=document.getElementById('devices');
+    // Group by server
+    const groups={};
+    (d.devices||[]).forEach(dev=>{
+      if(!groups[dev.server]) groups[dev.server]=[];
+      groups[dev.server].push(dev);
+    });
+    el.innerHTML='';
+    for(const[server,devs]of Object.entries(groups)){
+      el.innerHTML+=`<div class="dev-group"><div class="dev-group-title">⬡ ${server}</div><div class="devices">${
+        devs.map(dev=>`<div class="dev-badge">${dev.name} · ${dev.ledCount} LEDs</div>`).join('')
+      }</div></div>`;
+    }
+    buildLedVis(d.devices||[]);
+  }catch{}
+}
+
+function buildLedVis(devices){
+  const vis=document.getElementById('ledVis');vis.innerHTML='';
+  devices.forEach(dev=>{
+    const serverLabel=dev.server||'';
+    (dev.zones||[]).forEach((z,i)=>{
+      const count=z.ledsCount||6;
+      const row=document.createElement('div');row.className='led-zone';
+      row.innerHTML=`<div class="led-zone-name" title="${dev.name} — ${z.name}">${serverLabel}: ${z.name}</div><div class="led-strip" id="led-${dev.server}-${dev.id}-${i}"></div>`;
+      vis.appendChild(row);
+      const strip=row.querySelector('.led-strip');
+      for(let j=0;j<count;j++){const dot=document.createElement('div');dot.className='led-dot';strip.appendChild(dot)}
+    });
+  });
+}
+
+// ===== Palettes =====
+function buildPalettePresets(){
+  const el=document.getElementById('palettePresets');el.innerHTML='';
+  for(const[name,colors]of Object.entries(PRESETS)){
+    const div=document.createElement('div');
+    div.className='palette-preset'+(activePresetName===name?' active':'');
+    div.innerHTML=`<div class="palette-preset-name">${name}</div><div class="palette-preset-colors">${
+      colors.map(c=>`<div class="pal-swatch" style="background:${c}"></div>`).join('')
+    }</div>`;
+    div.onclick=()=>selectPreset(name);
+    el.appendChild(div);
+  }
+}
+
+let activePresetName='Gaming';
+
+async function selectPreset(name){
+  activePresetName=name;
+  const colors=[...PRESETS[name]];
+  await api('/api/palette',{method:'PUT',body:JSON.stringify({palette:colors})});
+  customPalette=[...colors];
+  renderCustomPalette();renderPalettePreview(colors);buildPalettePresets();
+}
+
+function renderCustomPalette(){
+  const el=document.getElementById('customColors');el.innerHTML='';
+  customPalette.forEach((c,i)=>{
+    const inp=document.createElement('input');inp.type='color';inp.value=c;inp.className='custom-color-input';
+    inp.onchange=e=>{customPalette[i]=e.target.value;activePresetName=null;buildPalettePresets();renderCustomPalette();renderPalettePreview(customPalette);applyPalette(customPalette)};
+    el.appendChild(inp);
+    const dot=document.createElement('div');dot.className='custom-color-dot';dot.style.background=c;
+    dot.innerHTML=`<button class="remove" onclick="event.stopPropagation();removeCustomColor(${i})">×</button>`;
+    el.appendChild(dot);
+  });
+}
+
+function renderPalettePreview(colors){
+  document.getElementById('palPreview').innerHTML=colors.map(c=>`<div style="flex:1;background:${c}"></div>`).join('');
+}
+
+async function addCustomColor(){customPalette.push('#ff8800');activePresetName=null;buildPalettePresets();renderCustomPalette();applyPalette(customPalette)}
+function removeCustomColor(i){if(customPalette.length<=2)return;customPalette.splice(i,1);activePresetName=null;buildPalettePresets();renderCustomPalette();applyPalette(customPalette)}
+async function applyPalette(colors){renderPalettePreview(colors);await api('/api/palette',{method:'PUT',body:JSON.stringify({palette:colors})})}
+
+async function loadPalette(){
+  const d=await api('/api/palette');customPalette=[...d.palette];
+  for(const[name,colors]of Object.entries(PRESETS)){if(JSON.stringify(colors)===JSON.stringify(d.palette)){activePresetName=name;break}}
+  renderCustomPalette();renderPalettePreview(customPalette);buildPalettePresets();
+}
+
+// ===== Static Color =====
+document.getElementById('colorPicker').addEventListener('input',e=>{document.getElementById('staticPreview').style.background=e.target.value});
+async function applyStaticColor(){stopEffect();const c=document.getElementById('colorPicker').value;document.getElementById('staticPreview').style.background=c;await api('/api/color',{method:'PUT',body:JSON.stringify({color:c})})}
+
+// ===== Brightness =====
+async function setBrightness(v){document.getElementById('briVal').textContent=v+'%';await api('/api/brightness',{method:'PUT',body:JSON.stringify({value:v})})}
+
+// ===== Actions =====
+async function turnOff(){stopEffect();await api('/api/off',{method:'PUT'})}
+async function setRandom(){stopEffect();await api('/api/random',{method:'PUT'})}
+function stopEffect(){if(currentEffect){fetch('/api/effects/stop',{method:'POST'}).catch(()=>{});currentEffect=null;document.querySelectorAll('.fx-btn').forEach(b=>b.classList.remove('active'));document.getElementById('stopBtn').style.opacity='.4'}}
+function toggleStop(){if(currentEffect)stopEffect()}
+
+// ===== Effects =====
+async function loadEffects(){
+  const d=await api('/api/effects');const grid=document.getElementById('effects');grid.innerHTML='';
+  for(const[name,info]of Object.entries(d.effects)){
+    const btn=document.createElement('button');btn.className='fx-btn'+(d.current===name?' active':'');
+    btn.innerHTML=`<div class="fx-name">${name}</div><div class="fx-preview" id="fxp-${name.replace(/\s/g,'')}"></div>`;
+    btn.onclick=()=>startEffect(name);grid.appendChild(btn);startMiniPreview(name);
+  }
+}
+
+async function startEffect(name){
+  const speed=parseInt(document.getElementById('speed').value);
+  await api('/api/effects/'+encodeURIComponent(name),{method:'POST',body:JSON.stringify({speed})});
+  currentEffect=name;
+  document.querySelectorAll('.fx-btn').forEach(b=>b.classList.toggle('active',b.textContent.trim()===name));
+  document.getElementById('stopBtn').style.opacity='.9';
+}
+
+async function updateSpeed(){const v=document.getElementById('speed').value;document.getElementById('speedVal').textContent=v;if(currentEffect)await startEffect(currentEffect)}
+
+// ===== Mini Previews =====
+function startMiniPreview(name){
+  const el=document.getElementById('fxp-'+name.replace(/\s/g,''));if(!el)return;
+  const bars=10;el.innerHTML='';for(let i=0;i<bars;i++){const b=document.createElement('div');b.style.cssText='height:100%;flex:1;transition:background .12s';el.appendChild(b)}
+  let step=0;const iv=setInterval(()=>{if(!document.body.contains(el)){clearInterval(iv);return}
+    const pal=customPalette.length>=2?customPalette:['#ff003c','#0040ff','#00ffaa','#ff00ff'];
+    const ch=el.children;for(let i=0;i<bars;i++)ch[i].style.background=miniFx(name,i,step,pal);step++;},100);
+}
+
+function sampleMini(pal,t){t=((t%1)+1)%1;const s=t*pal.length;const i=Math.floor(s)%pal.length;return pal[i]}
+
+function miniFx(name,z,step,pal){
+  switch(name){
+    case 'Rainbow Wave':return sampleMini(pal,(z/10+step*.02)%1);
+    case 'Color Cycle':return sampleMini(pal,(step*.015+z*.05)%1);
+    case 'Breathing':{const c=sampleMini(pal,(z/10)%1);const b=(Math.sin(step*.05)+1)/2;return 'rgba('+parseInt(c.slice(1,3),16)+','+parseInt(c.slice(3,5),16)+','+parseInt(c.slice(5,7),16)+','+b+')'}
+    case 'Fire':return sampleMini(pal,(z/10+Math.random()*.1)%1);
+    case 'Ocean':{const w=Math.sin(step*.06+z*.7);return sampleMini(pal,((z/10)+w*.15+step*.01)%1)}
+    case 'Ripple':{const d=Math.abs(z-5)/5;return sampleMini(pal,(d+step*.02)%1)}
+    case 'Strobe':return step%2===0?sampleMini(pal,(z/10)%1):'#222';
+    case 'Chase':return z===(step%10)?sampleMini(pal,(step*.03)%1):'#1a1a2e';
+    case 'Gradient Flow':return sampleMini(pal,(z/10*.5+step*.015)%1);
+    case 'Twinkle':{const c=sampleMini(pal,(z/10)%1);return Math.random()>.2?c:'#111'}
+    case 'Police':return Math.floor(step/4)%2===0?(z<5?'#ff0000':'#000044'):(z<5?'#000044':'#ff0000');
+    case 'Aurora':{const t=Math.sin(step*.02+z*.5)*.5+.5;return sampleMini(pal,t)}
+    case 'Lava':{const h=Math.sin(step*.015+z*.4)*.5+.5;return sampleMini(pal,(z/10+step*.005)%1);break}
+    case 'Matrix':{const b=(Math.sin(step*.08+z*1.3)+1)/2;return 'rgb(0,'+Math.round(40+b*215)+','+Math.round(b*30)+')'}
+    case 'Candle':return 'rgb('+Math.round(220+Math.random()*35)+','+Math.round(120+Math.random()*40)+','+Math.round(20+Math.random()*20)+')';
+    case 'Heartbeat':{const c=sampleMini(pal,(z/10)%1);const cy=(step*.04)%(Math.PI*2);const bt=Math.pow(Math.sin(cy),12);return 'rgba('+parseInt(c.slice(1,3),16)+','+parseInt(c.slice(3,5),16)+','+parseInt(c.slice(5,7),16)+','+bt+')'}
+    case 'Snowfall':return Math.random()>.7?'#ddeeff':'#0a0a1a';
+    case 'Lightning':return Math.random()>.96?'#ffffff':'#0a0808';
+    case 'Candy':return(z+Math.floor(step/3))%2===0?sampleMini(pal,0):sampleMini(pal,.5);
+    case 'Volcano':{const e=(Math.sin(step*.01)+1)/2;return e>.7&&Math.random()>.6?'#ff6600':'#140000'}
+    case 'Bubbles':return Math.random()>.6?sampleMini(pal,Math.random()):'#0a0a0f';
+    case 'Scanner':{const p=(Math.sin(step*.06)+1)/2;const d=Math.abs(z/10-p);return d<.3?'rgba(255,30,10,'+(1-d*3)+')':'#0a0000'}
+    case 'Disco':return sampleMini(pal,Math.random());
+    case 'Morse':return Math.random()>.5?sampleMini(pal,(z/10)%1):'#000';
+    case 'Pulse Ring':{const ring=(step*.06)%5;const d=Math.abs(z-5);const rd=Math.abs(d-ring);return rd<.8?sampleMini(pal,(step*.02)%1):'#0a0a0f'}
+    case 'Comet':{const h=(step*.08)%10;const d=Math.min(Math.abs(z-h),10-Math.abs(z-h));return d===0?sampleMini(pal,(step*.03)%1):'#1a1a2e'}
+    case 'Nebula':return sampleMini(pal,Math.sin(step*.008+z*.6)*.5+.5);
+    case 'Rain':return Math.random()>.85?'#6699ff':'#050814';
+    case 'Sunrise':{const cy=(step*.008)%1;if(cy<.3)return '#000020';if(cy<.6)return '#cc5500';return sampleMini(pal,(z/10)%1)}
+    case 'Glitch':return Math.random()>.5?'#ffffff':sampleMini(pal,Math.random());
+    case 'Audio Reactive':return sampleMini(pal,(z/10)*.5+.5);
+    default:return '#333';
+  }
+}
+
+// ===== Keyboard =====
+document.addEventListener('keydown',e=>{if(e.target.tagName==='INPUT')return;if(e.code==='Space'){e.preventDefault();toggleStop()}if(e.key==='o'||e.key==='O')turnOff();if(e.key==='r'||e.key==='R')setRandom()});
+
+// ===== Audio Settings =====
+function setAudioSetting(key,val,el){
+  fetch('/api/audio/settings',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({[key]:val})}).catch(()=>{});
+  if(el){
+    if(key==='sensitivity')el.textContent=val.toFixed(1)+'x';
+    else if(key==='freqBias')el.textContent=val>0?'+'+val:val;
+    else if(key==='minThreshold')el.textContent=val;
+  }
+  if(key==='beatMode'){
+    clientBeatMode=val;
+    updateBeatLabel();
+  }
+}
+
+// ===== Mic / Audio Reactive =====
+let micStream=null,audioCtx=null,analyser=null,audioInterval=null;
+// Beat detection state
+let beatEma=0;           // exponential moving average of bass energy
+let beatCooldown=0;       // frames remaining in cooldown
+const BEAT_COOLDOWN=8;   // ~160ms at 50ms interval — prevents double-triggers
+let beatThreshold=0;      // computed threshold = ema * multiplier
+let clientBeatMode=true;
+
+async function toggleMic(){
+  const btn=document.getElementById('micBtn');
+  const label=document.getElementById('micLabel');
+  const info=document.getElementById('micInfo');
+  if(micStream){
+    micStream.getTracks().forEach(t=>t.stop());
+    micStream=null;
+    if(audioCtx){audioCtx.close();audioCtx=null}
+    if(audioInterval){clearInterval(audioInterval);audioInterval=null}
+    btn.classList.remove('active');
+    label.textContent='🎤 Enable Mic';
+    info.textContent='Click to start audio-reactive mode';
+    stopEffect();
+    return;
+  }
+  try{
+    micStream=await navigator.mediaDevices.getUserMedia({audio:true,echoCancellation:true,noiseSuppression:true});
+    audioCtx=new(window.AudioContext||window.webkitAudioContext)();
+    const src=audioCtx.createMediaStreamSource(micStream);
+    analyser=audioCtx.createAnalyser();
+    analyser.fftSize=256;         // 128 frequency bins for better resolution
+    analyser.smoothingTimeConstant=0.4; // LOW smoothing — preserves transients!
+    src.connect(analyser);
+    btn.classList.add('active');
+    label.textContent='🎤 Listening...';
+    info.textContent='Audio reactive mode active';
+    await startEffect('Audio Reactive');
+    // Build meter
+    const meter=document.getElementById('micMeter');
+    meter.innerHTML='';
+    for(let i=0;i<32;i++){const b=document.createElement('div');b.className='mic-bar';b.id='mb-'+i;meter.appendChild(b)}
+    // Reset beat state
+    beatEma=0;beatCooldown=0;
+    const freqBuf=new Uint8Array(analyser.frequencyBinCount);
+    // Get current settings
+    let sens=1.0,minT=15;
+    fetch('/api/audio/settings').then(r=>r.json()).then(d=>{sens=d.sensitivity;minT=d.minThreshold;clientBeatMode=d.beatMode!==false;document.getElementById('beatMode').checked=clientBeatMode;updateBeatLabel()}).catch(()=>{});
+    audioInterval=setInterval(()=>{
+      analyser.getByteFrequencyData(freqBuf);
+      const bins=freqBuf.length;
+      // === Beat Detection ===
+      // Focus on sub-bass only: first ~6 bins (~0-500Hz) where kick drums live
+      const bassBins=Math.min(6,bins);
+      let bassEnergy=0;
+      for(let i=0;i<bassBins;i++) bassEnergy+=freqBuf[i];
+      bassEnergy=bassEnergy/(bassBins*255); // normalize to 0-1
+      // Exponential moving average — fast attack, slow decay
+      if(bassEnergy>beatEma) beatEma=beatEma*0.5+bassEnergy*0.5;   // fast rise
+      else beatEma=beatEma*0.95+bassEnergy*0.05;                   // slow fall
+      // Beat threshold: 1.25x the EMA, with noise floor
+      beatThreshold=Math.max(minT/300,beatEma*1.25);
+      let beatIntensity=0;
+      if(beatCooldown>0){
+        beatCooldown--;
+      } else if(bassEnergy>beatThreshold && bassEnergy>minT/300){
+        beatIntensity=Math.min(1,(bassEnergy-beatThreshold)*sens*4);
+        if(beatIntensity>0.15){ // minimum beat strength to register
+          beatCooldown=BEAT_COOLDOWN;
+        }
+      }
+      // === Build bands for server (16 bands, full spectrum) ===
+      const bands=[];
+      const step=Math.max(1,Math.floor(bins/16));
+      for(let i=0;i<16;i++){
+        let sum=0;
+        for(let j=0;j<step;j++) sum+=freqBuf[i*step+j]||0;
+        bands.push(Math.round(sum/step));
+      }
+      fetch('/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bands,beat:beatIntensity})}).catch(()=>{});
+      // === Update meter ===
+      const mStep=Math.max(1,Math.floor(16/32));
+      for(let i=0;i<32;i++){
+        const v=bands[Math.min(i,15)]/255;
+        const bar=document.getElementById('mb-'+i);
+        if(!bar)continue;
+        bar.style.height=Math.max(2,v*100)+'%';
+        // Color: beat flash = red, normal = blue, quiet = dark
+        if(beatIntensity>0.5){bar.style.background='#ff4444'}
+        else if(beatIntensity>0.15){bar.style.background='#ff8800'}
+        else{bar.style.background=v>.3?'#00d4ff':v>.1?'#1a3a5a':'#1a1a2e'}
+      }
+    },50);
+  }catch(e){
+    err('Microphone access denied: '+e.message);
+    document.getElementById('micInfo').textContent='Mic denied — try HTTPS';
+  }
+}
+
+function updateBeatLabel(){
+  document.getElementById('beatLabel').textContent=clientBeatMode?'ON':'OFF';
+  document.getElementById('beatLabel').style.color=clientBeatMode?'#b084fc':'#666';
+}
+
+// ===== Init =====
+loadStatus();loadDevices();loadEffects();loadPalette();
+api('/api/brightness').then(d=>{document.getElementById('brightness').value=d.brightness;document.getElementById('briVal').textContent=d.brightness+'%'}).catch(()=>{});
+setInterval(loadStatus,5000);
+api('/api/audio/settings').then(d=>{
+  document.getElementById('audioSens').value=d.sensitivity*100;
+  document.getElementById('sensVal').textContent=d.sensitivity.toFixed(1)+'x';
+  document.getElementById('audioFreq').value=d.freqBias;
+  document.getElementById('freqVal').textContent=d.freqBias;
+  document.getElementById('audioThresh').value=d.minThreshold;
+  document.getElementById('threshVal').textContent=d.minThreshold;
+}).catch(()=>{});
+setInterval(loadDevices,15000);
+</script>
+</body>
+</html>
