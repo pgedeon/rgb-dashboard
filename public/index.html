@@ -204,6 +204,7 @@ body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(
       </button>
       <div class="mic-meter" id="micMeter"></div>
       <div class="mic-label" id="micInfo">Click to start audio-reactive mode</div>
+    <div class="audio-debug" id="audioDebug" style="display:none;margin-top:8px;padding:8px;background:#0a0a14;border-radius:6px;font-family:monospace;font-size:.68rem;color:#666;line-height:1.6"></div>
       <div class="audio-sliders">
         <div class="audio-slider-row">
           <label>⚡ Sensitivity</label>
@@ -500,7 +501,7 @@ async function toggleMic(){
     return;
   }
   try{
-    micStream=await navigator.mediaDevices.getUserMedia({audio:true,echoCancellation:true,noiseSuppression:true});
+    micStream=await navigator.mediaDevices.getUserMedia({audio:true,echoCancellation:false,noiseSuppression:false,autoGainControl:true});
     audioCtx=new(window.AudioContext||window.webkitAudioContext)();
     const src=audioCtx.createMediaStreamSource(micStream);
     analyser=audioCtx.createAnalyser();
@@ -533,15 +534,15 @@ async function toggleMic(){
       // Exponential moving average — fast attack, slow decay
       if(bassEnergy>beatEma) beatEma=beatEma*0.5+bassEnergy*0.5;   // fast rise
       else beatEma=beatEma*0.95+bassEnergy*0.05;                   // slow fall
-      // Beat threshold: 1.25x the EMA, with noise floor
-      beatThreshold=Math.max(minT/300,beatEma*1.25);
+      // Beat threshold: 1.15x EMA — lower = more sensitive to transients
+      beatThreshold=Math.max(minT/400,beatEma*1.15);
       let beatIntensity=0;
       if(beatCooldown>0){
         beatCooldown--;
-      } else if(bassEnergy>beatThreshold && bassEnergy>minT/300){
-        beatIntensity=Math.min(1,(bassEnergy-beatThreshold)*sens*4);
-        if(beatIntensity>0.15){ // minimum beat strength to register
-          beatCooldown=BEAT_COOLDOWN;
+      } else if(bassEnergy>beatThreshold && bassEnergy>minT/400){
+        beatIntensity=Math.min(1,(bassEnergy-beatThreshold)*sens*6); // 6x multiplier = harder hits
+        if(beatIntensity>0.08){ // lower minimum = catches more beats
+          beatCooldown=Math.max(3,BEAT_COOLDOWN-3); // shorter cooldown = faster re-trigger
         }
       }
       // === Build bands for server (16 bands, full spectrum) ===
@@ -552,7 +553,16 @@ async function toggleMic(){
         for(let j=0;j<step;j++) sum+=freqBuf[i*step+j]||0;
         bands.push(Math.round(sum/step));
       }
-      fetch('/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bands,beat:beatIntensity})}).catch(()=>{});
+      fetch('/api/audio',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bands,beat:0})}).catch(()=>{});
+      // === Debug output ===
+      const dbg=document.getElementById('audioDebug');
+      if(dbg&&Math.random()>.85){
+        dbg.style.display='block';
+        const bassVal=Math.round(bassEnergy*100);
+        const emaVal=Math.round(beatEma*100);
+        const threshVal=Math.round(beatThreshold*100);
+        dbg.innerHTML='BASS: '+bassVal+'% | AVG: '+emaVal+'% | DELTA: '+(delta>0?'+':'')+Math.round(delta*100)+'% | SPIKE_THR: '+Math.round(spikeThreshold*100)+'% | BEAT: '+(beatIntensity>0?'🔥 '+Math.round(beatIntensity*100)+'%':'—')+' | COOLDOWN: '+beatCooldown;
+      }
       // === Update meter ===
       const mStep=Math.max(1,Math.floor(16/32));
       for(let i=0;i<32;i++){

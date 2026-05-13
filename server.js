@@ -23,8 +23,14 @@ let audioSensitivity = 1.0;
 let audioFreqBias = 0;
 let audioMinThreshold = 15;   // noise floor, raised default
 let audioBeatMode = true;
-let latestBeatIntensity = 0;  // 0-1, sent from client
-let beatDecay = 0.85;         // how fast beat fades per tick
+let latestBeatIntensity = 0;
+let beatDecay = 0.72;
+let prevBassEnergy = 0;
+let beatEma = 0;
+let beatCooldown = 0;
+const BEAT_COOLDOWN = 6;
+let audioDebugLog = [];         // ring buffer of recent audio frames
+const DEBUG_MAX = 60;
 let currentPalette = ['#ff003c', '#0040ff', '#00ffaa', '#ff00ff'];
 
 // ========== Multi-Server Connection Pool ==========
@@ -340,10 +346,6 @@ const A = {
     return { red: 0, green: 0, blue: 0 };
   },
   'Audio Reactive': (z, l, s, pal) => {
-    // Apply decay to beat
-    latestBeatIntensity *= beatDecay;
-    if (latestBeatIntensity < 0.01) latestBeatIntensity = 0;
-
     if (!latestAudioData || latestAudioData.length === 0) {
       const c = samplePalette(pal, (z / 8 + s * 0.005) % 1);
       const bri = 0.08 + Math.sin(s * 0.03 + z * 0.3) * 0.05;
@@ -359,18 +361,22 @@ const A = {
     const pos = z / 8;
 
     if (audioBeatMode) {
-      // Beat-driven: brightness = beat intensity, color mapped across LEDs
-      const biasedPos = Math.max(0, Math.min(1, pos + audioFreqBias / 200));
-      const binIdx = Math.min(Math.floor(biasedPos * bands), bands - 1);
-      const val = latestAudioData[binIdx] / 255;
-      const c = samplePalette(pal, (biasedPos + val * 0.2) % 1);
-      const bri = 0.04 + latestBeatIntensity * audioSensitivity;
-      // Add a white flash on strong beats
-      const flash = latestBeatIntensity > 0.7 ? (latestBeatIntensity - 0.7) * 200 : 0;
+      const beat = latestBeatIntensity * audioSensitivity;
+      // Threshold: below 0.15 is essentially OFF
+      if (beat < 0.12) {
+        // Nearly off — just a faint glow
+        const c = samplePalette(pal, pos % 1);
+        return { red: Math.round(c.red * 0.02), green: Math.round(c.green * 0.02), blue: Math.round(c.blue * 0.02) };
+      }
+      // Full blast with intensity scaling
+      const c = samplePalette(pal, (pos + s * 0.005) % 1);
+      const bri = Math.min(1, beat);
+      // White-hot core on strong beats
+      const whiteMix = Math.max(0, beat - 0.6) * 2.5;
       return {
-        red: Math.min(255, Math.round(c.red * bri + flash)),
-        green: Math.min(255, Math.round(c.green * bri + flash)),
-        blue: Math.min(255, Math.round(c.blue * bri + flash))
+        red: Math.min(255, Math.round(c.red * bri * 1.2 + whiteMix * 120)),
+        green: Math.min(255, Math.round(c.green * bri * 1.2 + whiteMix * 120)),
+        blue: Math.min(255, Math.round(c.blue * bri * 1.2 + whiteMix * 120))
       };
     } else {
       // Raw frequency mode
@@ -534,7 +540,60 @@ app.post('/api/audio', (req, res) => {
   if (typeof beat === 'number' && beat > latestBeatIntensity) {
     latestBeatIntensity = Math.min(1, beat);
   }
+  // === SERVER-SIDE BEAT DETECTION ===
+  const bassEnd = Math.max(1, Math.floor(data.length * 0.4));
+  let bassSum = 0;
+  for (let i = 0; i < bassEnd; i++) bassSum += data[i];
+  const bassEnergy = bassSum / (bassEnd * 255);
+
+  // Spike detection: look for sudden increases
+  const delta = bassEnergy - prevBassEnergy;
+  prevBassEnergy = bassEnergy;
+  // Skip duplicate frames for beat detection but still decay
+  const isDup = (delta === 0 && beatCooldown > 0);
+
+  // Slow-moving EMA for baseline
+  beatEma = beatEma * 0.95 + bassEnergy * 0.05;
+
+  // Spike threshold — 15% of EMA, lower = more sensitive
+  const spikeThreshold = Math.max(0.02, beatEma * 0.15);
+  let detectedBeat = 0;
+
+  if (beatCooldown > 0) {
+    beatCooldown--;
+  } else if (!isDup && delta > spikeThreshold) {
+    detectedBeat = Math.min(1, delta * audioSensitivity * 10);
+    if (detectedBeat > 0.05) {
+      beatCooldown = BEAT_COOLDOWN;
+    }
+  }
+
+  // Apply decay every frame
+  latestBeatIntensity *= beatDecay;
+  if (latestBeatIntensity < 0.01) latestBeatIntensity = 0;
+  // Update beat intensity (take max of new detection)
+  const effectiveBeat = detectedBeat;
+  if (effectiveBeat > latestBeatIntensity) {
+    latestBeatIntensity = Math.min(1, effectiveBeat);
+  }
+
+  // Debug logging
+  audioDebugLog.push({
+    t: Date.now(),
+    bass: Math.round(bassEnergy * 100),
+    delta: Math.round(delta * 100),
+    ema: Math.round(beatEma * 100),
+    spikeThr: Math.round(spikeThreshold * 100),
+    detected: Math.round(detectedBeat * 100),
+    beatInst: Math.round(latestBeatIntensity * 100),
+    cooldown: beatCooldown
+  });
+  if (audioDebugLog.length > DEBUG_MAX) audioDebugLog.shift();
   res.json({ ok: true });
+});
+
+app.get('/api/audio/debug', (req, res) => {
+  res.json({ log: audioDebugLog, connected: audioDebugLog.length > 0, lastBeat: latestBeatIntensity });
 });
 
 app.get('/api/audio/settings', (req, res) => res.json({ sensitivity: audioSensitivity, freqBias: audioFreqBias, minThreshold: audioMinThreshold, beatMode: audioBeatMode }));
@@ -601,8 +660,6 @@ app.get('/api/status', (req, res) => res.json({
   brightness: currentBrightness,
   palette: currentPalette
 }));
-
-app.use((req, res) => res.redirect('/'));
 
 const SSL_PORT = 31338;
 const sslOpts = {
